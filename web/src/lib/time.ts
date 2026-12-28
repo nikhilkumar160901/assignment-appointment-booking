@@ -57,14 +57,22 @@ export const formatTime = (iso: string, zone: string) => at(iso, zone).toFormat(
 /** "Tue, 5 Jan" */
 export const formatShortDate = (iso: string, zone: string) => at(iso, zone).toFormat('EEE, d MMM');
 
-/** "Tue, 5 Jan 2027, 4:00 PM – 5:00 PM EST (UTC-5)" */
+/** Suffix used inside full labels, identical to the server's: "EST (UTC-5)", "(UTC+1)", "UTC". */
+function labelSuffix(iso: string, zone: string): string {
+  const abbr = zoneAbbreviation(iso, zone);
+  const offset = formatUtcOffset(at(iso, zone).offset);
+  if (abbr === 'UTC') return 'UTC';
+  return abbr ? `${abbr} (${offset})` : `(${offset})`;
+}
+
+/** "Tue, 5 Jan 2027, 4:00 PM – 5:00 PM EST (UTC-5)", the same string the server puts in confirmations. */
 export function formatSlotLabel(startUtc: string, endUtc: string, zone: string): string {
   const s = at(startUtc, zone);
   const e = at(endUtc, zone);
   const range =
     s.offset === e.offset
-      ? `${s.toFormat('h:mm a')} – ${e.toFormat('h:mm a')} ${zoneLabel(startUtc, zone)}`
-      : `${s.toFormat('h:mm a')} ${zoneLabel(startUtc, zone)} – ${e.toFormat('h:mm a')} ${zoneLabel(endUtc, zone)}`;
+      ? `${s.toFormat('h:mm a')} – ${e.toFormat('h:mm a')} ${labelSuffix(startUtc, zone)}`
+      : `${s.toFormat('h:mm a')} ${labelSuffix(startUtc, zone)} – ${e.toFormat('h:mm a')} ${labelSuffix(endUtc, zone)}`;
   return `${s.toFormat('EEE, d MMM yyyy')}, ${range}`;
 }
 
