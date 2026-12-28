@@ -1,6 +1,14 @@
 # Phase 1 — Plan: Trial Class Booking (Codeyoung assignment)
 
-Status: **plan only, awaiting approval**. Nothing here is implemented yet.
+Status: **approved with changes** (see §0). Phase 2 implements the backend described here.
+
+## 0. Changes after review
+
+1. **No days off.** All 10 mentors work every day, so capacity really is 10 × 2 = **20 classes/day**. The earlier "one day off per week" seed would have averaged about 17/day, contradicting the capacity claim.
+2. **No gap between shifts.** The UK/EU shift is extended to 14:30–00:30 IST (09:00–19:00 UTC), so it ends exactly when the Americas shift starts (00:30 IST = 19:00 UTC). Classes can start at every whole UTC hour from **09:00 through 02:00**, and 18:00 UTC is no longer missing. The 23:30 IST class (18:00 UTC) runs past IST midnight and **counts toward the IST date it starts on**. This is tested.
+3. **Both parties get a confirmation message** with the class link, each in their own local time. The messages are mocked: written to a `notifications` outbox table in the same transaction as the booking, logged to the server console, and returned by the API.
+4. **Mentor schedule page stays.** The `.ics` download is built only after everything else works.
+
 
 Stack (fixed by the brief + your instructions): React + TypeScript (Vite) · Node.js + Express + TypeScript · SQLite · Luxon.
 
@@ -132,10 +140,10 @@ CREATE TABLE mentors (
 CREATE TABLE mentor_availability (
   id         INTEGER PRIMARY KEY,
   mentor_id  INTEGER NOT NULL REFERENCES mentors(id) ON DELETE CASCADE,
-  weekday    INTEGER NOT NULL CHECK (weekday BETWEEN 1 AND 7),  -- ISO: 1 = Monday
-  start_time TEXT    NOT NULL,                                   -- 'HH:mm' mentor-local
-  end_time   TEXT    NOT NULL,                                   -- 'HH:mm' mentor-local
-  CHECK (start_time < end_time)                                  -- no overnight rules (see §7)
+  weekday          INTEGER NOT NULL CHECK (weekday BETWEEN 1 AND 7),   -- ISO: 1 = Monday (day the shift STARTS)
+  start_time       TEXT    NOT NULL,                                    -- 'HH:mm' mentor-local
+  duration_minutes INTEGER NOT NULL CHECK (duration_minutes BETWEEN 60 AND 1440)
+  -- start + duration (not start/end) so a shift may run past midnight, e.g. 14:30 + 600 min = 14:30–00:30
 );
 
 CREATE TABLE bookings (
@@ -157,6 +165,20 @@ CREATE TABLE bookings (
   UNIQUE (parent_email, start_utc)                     -- no duplicate submit / same parent twice in one slot
 );
 CREATE INDEX idx_bookings_start ON bookings(start_utc);
+
+-- Mock outbox: one confirmation per recipient, written in the SAME transaction as the booking.
+CREATE TABLE notifications (
+  id              INTEGER PRIMARY KEY,
+  booking_id      TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+  recipient_role  TEXT NOT NULL CHECK (recipient_role IN ('parent', 'mentor')),
+  recipient_name  TEXT NOT NULL,
+  recipient_email TEXT NOT NULL,
+  timezone        TEXT NOT NULL,             -- IANA zone the message is written in
+  subject         TEXT NOT NULL,
+  body            TEXT NOT NULL,             -- plain text, includes local time + abbreviation + class link
+  created_at      TEXT NOT NULL,
+  UNIQUE (booking_id, recipient_role)
+);
 CREATE INDEX idx_bookings_mentor_day ON bookings(mentor_id, mentor_local_date);
 ```
 
@@ -192,6 +214,7 @@ All responses are JSON. Errors always look like `{ "error": { "code", "message",
 | Method & path | Purpose |
 |---|---|
 | `GET /api/health` | Liveness check. |
+| `GET /api/config` | Public booking rules (slot length, daily limit, window, notice) for the UI. |
 | `GET /api/availability?timezone=America/New_York` | Every parent-local day in the booking window with its count of open slots → `{ timezone, days: [{ date, availableSlots }] }`. Drives the date strip; days with no slots are disabled. |
 | `GET /api/slots?date=2027-03-14&timezone=America/New_York` | Every grid slot on that parent-local date during working hours → `{ date, timezone, slots: [{ startUtc, endUtc, available }], nextAvailable: { date, startUtc } \| null }`. Full slots are **included** with `available:false`, so the UI can explain them rather than silently hiding them. |
 | `POST /api/bookings` | Body `{ startUtc, timezone, parentName, parentEmail, childName }` → **201** `{ booking }` (see below). |
@@ -206,10 +229,16 @@ All responses are JSON. Errors always look like `{ "error": { "code", "message",
     "id": "…uuid…", "startUtc": "2027-03-16T20:00:00.000Z", "endUtc": "…", "classLink": "https://class.codeyoung.example/trial/…",
     "mentor": { "id": 3, "name": "…", "expertise": "…", "bio": "…", "timezone": "Asia/Kolkata" },
     "parentView": { "timezone": "America/New_York", "date": "Tue, 16 Mar 2027", "time": "4:00 PM – 5:00 PM", "abbreviation": "EDT", "utcOffset": "UTC−4" },
-    "mentorView": { "timezone": "Asia/Kolkata", "date": "Wed, 17 Mar 2027", "time": "1:30 AM – 2:30 AM", "abbreviation": "IST", "utcOffset": "UTC+5:30" }
+    "mentorView": { "timezone": "Asia/Kolkata", "date": "Wed, 17 Mar 2027", "time": "1:30 AM – 2:30 AM", "abbreviation": "IST", "utcOffset": "UTC+5:30" },
+    "notifications": [
+      { "recipientRole": "parent", "recipientEmail": "…", "timezone": "America/New_York", "subject": "Trial class confirmed: Tue, 16 Mar, 4:00 PM EDT", "body": "…class link…" },
+      { "recipientRole": "mentor", "recipientEmail": "…", "timezone": "Asia/Kolkata",     "subject": "New trial class: Wed, 17 Mar, 1:30 AM IST",      "body": "…class link…" }
+    ]
   }
 }
 ```
+
+The two messages are the "mocked" delivery. A real system would have a worker read the outbox and send email or WhatsApp, and because the rows are written in the booking transaction, a booking can never exist without its messages.
 
 **Error codes**
 
@@ -218,7 +247,7 @@ All responses are JSON. Errors always look like `{ "error": { "code", "message",
 | 400 | `VALIDATION_ERROR` | Bad or missing fields, invalid email, invalid IANA zone, unparseable date. `details` lists each field error. |
 | 422 | `SLOT_NOT_ON_GRID` | `startUtc` is not a whole-hour slot. |
 | 422 | `OUTSIDE_BOOKING_WINDOW` | In the past, sooner than the minimum notice, or beyond the window. |
-| 409 | `SLOT_UNAVAILABLE` | No mentor free (all booked or at their daily limit). Includes `details.alternatives: [{ startUtc, endUtc }]`, the nearest open slots. |
+| 409 | `SLOT_UNAVAILABLE` | No mentor free. `details.reason` is `FULLY_BOOKED` (all booked or at their daily limit) or `NO_MENTOR_WORKING` (outside every shift). Includes `details.alternatives: [{ startUtc, endUtc }]`, the nearest open slots. |
 | 409 | `DUPLICATE_BOOKING` | This email already has a class at that time (e.g. a double-click). |
 | 404 | `NOT_FOUND` | Unknown booking or mentor, or unknown route. |
 | 500 | `INTERNAL_ERROR` | Logged on the server with no stack trace in the response. |
@@ -233,14 +262,14 @@ All responses are JSON. Errors always look like `{ "error": { "code", "message",
 |---|---|---|
 | **Class length** | 60 min, no buffer between classes. | A typical kids' trial includes intro, a short lesson and Q&A. Back-to-back classes are acceptable because each mentor teaches at most 2 a day. |
 | **Mentor time zone** | All 10 are `Asia/Kolkata`, but the zone is stored per mentor and the code never assumes IST. | The PDF says mentors are in India; storing it keeps the design general. |
-| **Working hours** | Two seeded shifts in IST. **UK/EU shift** 14:30–23:30 IST (09:00–18:00 UTC): UK after-school and weekend hours, plus US mornings. **Americas shift** 00:30–08:30 IST (19:00–03:00 UTC): US East and West after-school hours. 5 mentors each, and each mentor has one day off per week (staggered). | Covers the realistic parent windows in both markets without overnight IST shifts. |
-| **"Day" for the 2-class limit** | The **mentor's local calendar date (IST)**, stored as `mentor_local_date`. | The limit protects mentor workload, so it belongs to the mentor's day, not the parent's day or the UTC day. Since no shift crosses IST midnight, a calendar day is the same as a shift. If overnight shifts were added, I'd introduce a configurable "business-day start" (e.g. 06:00 local). |
+| **Working hours** | Two seeded shifts in IST, **every day, no days off**. **UK/EU shift** 14:30–00:30 IST (09:00–19:00 UTC; class starts 09:00–18:00 UTC): UK after-school and weekend hours, plus US mornings. **Americas shift** 00:30–08:30 IST (19:00–03:00 UTC; class starts 19:00–02:00 UTC): US East and West after-school hours. 5 mentors each. Together they cover every whole-hour start from 09:00 to 02:00 UTC with no gap. Not covered: 03:00–08:00 UTC starts (US late night, UK 3–9 AM), which are not realistic times for a child's class. | The UK/EU shift ends exactly when the Americas shift begins. |
+| **"Day" for the 2-class limit** | The **mentor's local calendar date (IST) on which the class *starts***, stored as `mentor_local_date`. The 23:30–00:30 IST class therefore counts toward the day it starts, not the next one. | The limit protects mentor workload, so it belongs to the mentor's day, not the parent's day or the UTC day. With these shifts every class in a shift starts on the same IST date as the shift itself, so "start date" and "shift" agree. |
 | **Booking window** | From **now + 2 h** (minimum notice) to **14 days** ahead, rolling. Enforced on the server using the server clock. | Gives the mentor prep time and keeps the list short. Env: `MIN_NOTICE_MINUTES`, `BOOKING_WINDOW_DAYS`. |
 | **Mentor matching** | All mentors can teach any trial (no subject or age matching). Assignment goes to the eligible mentor with the fewest bookings that day, ties broken by id. | Equal distribution is fair and deterministic, which makes it testable. |
 | **Parents** | No accounts or auth; email identifies the parent. No cancel or reschedule. | Out of scope for the brief. The schema allows a `status` column plus partial unique indexes later. |
 | **Notifications** | Not sent. The "mentor's copy" is rendered in the UI and API instead of emailed. | The brief only asks that the mentor receives the info in their local time. |
 | **Class link** | `${CLASS_LINK_BASE_URL}/trial/<random token>`. | A dummy link, as the brief allows. |
-| **Capacity vs demand** | 10 mentors × 2 = **20 classes/day**, the same as ~20 parents/day. | Popular slots *will* fill up, so the empty, full and alternatives states are core UX, not polish. |
+| **Capacity vs demand** | All 10 mentors work every day: 10 × 2 = **20 classes per IST day**, the same as ~20 parents/day. | Popular slots *will* fill up, so the empty, full and alternatives states are core UX, not polish. |
 
 ---
 
@@ -266,6 +295,8 @@ All responses are JSON. Errors always look like `{ "error": { "code", "message",
 | 16 | Parent changes zone mid-flow | The selection is a UTC instant, so it stays the same class and is simply re-rendered. | UI |
 | 17 | Wrong client clock | The server clock is the only authority for "now". | — |
 | 18 | Ambiguous abbreviations (Irish vs Indian "IST") | Always shown with the UTC offset and the zone name in the picker. | ✔ (formatter) |
+| 19 | Class crossing IST midnight (23:30–00:30 IST = 18:00 UTC) | `mentor_local_date` is the IST date of the **start**. Two classes on day D, including the 23:30 one, block a third on D but leave the mentor's next day untouched. | ✔ |
+| 20 | Both parties notified | Parent and mentor messages are written in the booking transaction (`UNIQUE(booking_id, recipient_role)`), each in the recipient's zone with the class link. | ✔ |
 
 ---
 
@@ -277,11 +308,11 @@ One page, three steps, mobile-first:
 2. **Date strip:** the next 14 days, each showing "N slots" or "Full". Full days are visually muted, and a "Next available: Thu 18 Mar →" shortcut appears.
 3. **Slot grid:** available times are buttons; full ones are greyed out and labelled "No mentor free". Tapping a full one shows the nearest alternatives.
 4. **Details form** (parent name, email, child's name) with inline validation, then "Book trial class".
-5. **Confirmation page** (`/bookings/:id`): the parent's local time with abbreviation and offset, mentor card, class link (copy and open), "Add to calendar" (.ics download, a small win), and a **"Mentor's copy (IST)"** panel showing exactly what the mentor receives.
+5. **Confirmation page** (`/bookings/:id`): the parent's local time with abbreviation and offset, mentor card, class link (copy and open), and **both confirmation messages**: "Your confirmation" in the parent's zone and "Mentor's copy (IST)" in the mentor's zone, each with the class link. "Add to calendar" (.ics) is built only after everything else works.
 6. **Error and empty states:** "Someone just booked the last mentor at 4:00 PM. Here are the nearest times:" with one-tap alternatives; a network-error retry; and a no-slots-this-day message pointing to the next available day.
 7. **Mentor schedule page** (`/mentors`): pick a mentor and see upcoming classes in IST with "1 of 2 classes today". Handy for demoing the limit.
 
-The ".ics" item is optional and I'll drop it if you'd rather keep scope tight.
+The `.ics` download is optional and is done last, only if everything else works.
 
 ---
 
@@ -315,7 +346,7 @@ The ".ics" item is optional and I'll drop it if you'd rather keep scope tight.
 ## 12. Phase plan
 
 1. ✅ **Plan** (this doc)
-2. **Backend:** schema/migrations, seed (10 mentors + rules, optional demo bookings so full states are visible), services, routes, validation, error handling, plus a few smoke tests.
+2. **Backend:** schema/migrations, seed (10 mentors working daily + rules, optional demo bookings so full states are visible), services, routes, validation, error handling, notification outbox, plus tests for the core rules.
 3. **Frontend:** flow above, responsive, all states.
 4. **Tests:** DST (US + UK/IE), date boundaries, daily limit, full slots, concurrency (in-process + worker-thread race); run and fix.
 5. **Docs:** README.

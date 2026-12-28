@@ -1,0 +1,23 @@
+{
+  "name": "codeyoung-trial-booking",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Trial class booking with time-zone/DST-safe scheduling and mentor capacity limits",
+  "workspaces": [
+    "server"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev -w server",
+    "seed": "npm run seed -w server --",
+    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "allowScripts": {
+    "better-sqlite3@13.2.0": true,
+    "esbuild@0.28.2": true
+  }
+}
