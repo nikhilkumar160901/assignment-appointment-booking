@@ -94,12 +94,26 @@ export function generateShiftSlots(rules: WeeklyRule[], zone: string, fromMs: nu
 const ABBREVIATION_LOCALES = ['en-US', 'en-GB', 'en-IN'];
 const OFFSET_ONLY = /^(GMT|UTC)[+\-−]/;
 
+/**
+ * Fallback when the runtime's Intl data has no abbreviation (it varies by ICU/CLDR version: a Chromium
+ * build showed only "UTC+0" for London while Node shows "GMT"). Keyed by zone, then UTC offset in minutes.
+ * Europe/Dublin summer is deliberately absent: Irish "IST" would clash with India's "IST", so it shows
+ * the bare offset ("UTC+1"). Keep in sync with the other copy (server/src/domain/time.ts, web/src/lib/time.ts).
+ */
+const KNOWN_ABBREVIATIONS: Record<string, Record<number, string>> = {
+  'Europe/London': { 0: 'GMT', 60: 'BST' },
+  'Europe/Dublin': { 0: 'GMT' },
+  'Asia/Kolkata': { 330: 'IST' },
+  'Asia/Calcutta': { 330: 'IST' },
+};
+
 export function zoneAbbreviation(ms: number, zone: string): string | null {
+  const dt = DateTime.fromMillis(ms, { zone });
   for (const locale of ABBREVIATION_LOCALES) {
-    const name = DateTime.fromMillis(ms, { zone }).setLocale(locale).toFormat('ZZZZ');
+    const name = dt.setLocale(locale).toFormat('ZZZZ');
     if (name && !OFFSET_ONLY.test(name)) return name;
   }
-  return null;
+  return KNOWN_ABBREVIATIONS[zone]?.[dt.offset] ?? null;
 }
 
 /** 330 → "UTC+5:30", -240 → "UTC-4", 0 → "UTC+0". */

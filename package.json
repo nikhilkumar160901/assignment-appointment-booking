@@ -4,10 +4,13 @@
   "version": "1.0.0",
   "description": "Trial class booking with time-zone/DST-safe scheduling and mentor capacity limits",
   "workspaces": [
-    "server"
+    "server",
+    "web"
   ],
   "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,magenta \"npm run dev -w server\" \"npm run dev -w web\"",
     "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
     "seed": "npm run seed -w server --",
     "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
@@ -19,5 +22,8 @@
   "allowScripts": {
     "better-sqlite3@13.2.0": true,
     "esbuild@0.28.2": true
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
   }
 }
