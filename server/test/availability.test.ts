@@ -40,6 +40,21 @@ describe('GET /api/slots and /api/availability', () => {
   });
 });
 
+describe('GET /api/alternatives', () => {
+  it('returns the nearest open slots around a full one', async () => {
+    const { api, book } = setup(NOW);
+    for (let i = 0; i < 5; i++) await book('2027-01-05T12:00:00Z');
+    const res = await api.get('/api/alternatives').query({ startUtc: '2027-01-05T12:00:00Z' });
+    expect(res.status).toBe(200);
+    const starts = res.body.alternatives.map((a: { startUtc: string }) => a.startUtc);
+    expect(starts).toHaveLength(6);
+    expect(starts).not.toContain('2027-01-05T12:00:00.000Z');
+    expect(starts).toContain('2027-01-05T11:00:00.000Z');
+    expect(starts).toContain('2027-01-05T13:00:00.000Z');
+    expect((await api.get('/api/alternatives').query({ startUtc: 'soon' })).status).toBe(400);
+  });
+});
+
 describe('GET /api/mentors', () => {
   it('lists the 10 seeded mentors in IST', async () => {
     const { api } = setup(NOW);
@@ -56,6 +71,12 @@ describe('GET /api/mentors', () => {
     expect(res.body.days).toHaveLength(2);
     expect(res.body.days[0]).toMatchObject({ date: '2027-01-05', classCount: 1, maxClasses: 2 });
     expect(res.body.days[1].classCount).toBe(0);
+    // No login yet, so the schedule must not leak parent contact details or the class link.
+    const raw = JSON.stringify(res.body);
+    expect(raw).not.toContain(b.parent.email);
+    expect(raw).not.toContain(b.parent.name);
+    expect(raw).not.toContain(b.classLink);
+    expect(res.body.days[0].classes[0]).toMatchObject({ childName: 'Kid', parentTimezone: 'Europe/London' });
     expect((await api.get('/api/mentors/999/schedule')).status).toBe(404);
   });
 });

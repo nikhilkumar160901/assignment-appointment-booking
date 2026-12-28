@@ -30,8 +30,12 @@ export const slotsQuerySchema = z.object({ date: dateSchema, timezone: timezoneS
 
 export const availabilityQuerySchema = z.object({ timezone: timezoneSchema });
 
+const startUtcSchema = z.iso.datetime({ offset: true, error: 'Must be an ISO-8601 date-time, e.g. 2027-03-16T20:00:00Z' });
+
+export const alternativesQuerySchema = z.object({ startUtc: startUtcSchema });
+
 export const createBookingSchema = z.object({
-  startUtc: z.iso.datetime({ offset: true, error: 'Must be an ISO-8601 date-time, e.g. 2027-03-16T20:00:00Z' }),
+  startUtc: startUtcSchema,
   timezone: timezoneSchema,
   parentName: name('Parent name'),
   parentEmail: z.string({ error: 'Email is required' }).trim().pipe(z.email({ error: 'Please enter a valid email address' }).max(254)),

@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { availabilityQuerySchema, parse, slotsQuerySchema } from '../http/validation.js';
+import { alternativesQuerySchema, availabilityQuerySchema, parse, slotsQuerySchema } from '../http/validation.js';
 import type { AvailabilityService } from '../services/availabilityService.js';
-import { toUtcIso } from '../domain/time.js';
+import { parseInstant, toUtcIso } from '../domain/time.js';
 
 export function slotsRouter(availability: AvailabilityService): Router {
   const router = Router();
@@ -21,6 +21,12 @@ export function slotsRouter(availability: AvailabilityService): Router {
   router.get('/slots', (req, res) => {
     const { date, timezone } = parse(slotsQuerySchema, req.query);
     res.json({ date, timezone, ...availability.getSlotsForDate(date, timezone) });
+  });
+
+  /** Nearest open slots to a given time, e.g. when a parent taps a full slot. Same logic as the 409 response. */
+  router.get('/alternatives', (req, res) => {
+    const { startUtc } = parse(alternativesQuerySchema, req.query);
+    res.json({ alternatives: availability.findAlternatives(parseInstant(startUtc)!) });
   });
 
   return router;

@@ -44,7 +44,20 @@ export const toMentorDto = (m: Mentor): MentorDto => ({
   timezone: m.timezone,
 });
 
-export const toNotificationDto = ({ bookingId: _b, ...rest }: Notification): NotificationDto => rest;
+/** "ananya.sharma@mentors.codeyoung.example" → "a•••@mentors.codeyoung.example" */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  if (at <= 0) return '•••';
+  return `${email[0]}•••${email.slice(at)}`;
+}
+
+/**
+ * Booking responses go to the PARENT (whoever holds the booking id). They may see their own
+ * address, but never the mentor's: the mentor's copy is shown for the demo with the address masked.
+ * The unmasked address stays in the notifications outbox for delivery.
+ */
+export const toNotificationDto = ({ bookingId: _b, ...n }: Notification): NotificationDto =>
+  n.recipientRole === 'mentor' ? { ...n, recipientEmail: maskEmail(n.recipientEmail) } : n;
 
 export function viewsFor(b: Pick<Booking, 'startUtc' | 'endUtc' | 'parentTimezone'>, mentor: Mentor) {
   const startMs = parseInstant(b.startUtc)!;

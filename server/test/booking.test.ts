@@ -26,6 +26,26 @@ describe('POST /api/bookings', () => {
     expect(mentor.body).toContain(b.classLink);
   });
 
+  it("never exposes the mentor's email to the parent (masked in the mentor's copy)", async () => {
+    const { book, api } = setup(NOW);
+    const created = (await book('2027-01-05T21:00:00Z')).body.booking;
+    const fetched = (await api.get(`/api/bookings/${created.id}`)).body.booking;
+    for (const b of [created, fetched]) {
+      const raw = JSON.stringify(b);
+      expect(raw).not.toMatch(/[a-z]+\.[a-z]+@mentors\.codeyoung\.example/);
+      expect(b.mentor).not.toHaveProperty('email');
+      expect(b.notifications[1].recipientEmail).toMatch(/^[a-z]•••@mentors\.codeyoung\.example$/);
+    }
+  });
+
+  it('uses unguessable random UUID v4 booking ids', async () => {
+    const { book } = setup(NOW);
+    const ids = [];
+    for (let i = 0; i < 5; i++) ids.push((await book('2027-01-05T12:00:00Z')).body.booking.id);
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(new Set(ids).size).toBe(5);
+  });
+
   it('accepts a start time given with an offset and normalises it to UTC', async () => {
     const { book } = setup(NOW);
     const res = await book('2027-01-05T16:00:00-05:00');

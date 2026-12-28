@@ -217,10 +217,11 @@ All responses are JSON. Errors always look like `{ "error": { "code", "message",
 | `GET /api/config` | Public booking rules (slot length, daily limit, window, notice) for the UI. |
 | `GET /api/availability?timezone=America/New_York` | Every parent-local day in the booking window with its count of open slots → `{ timezone, days: [{ date, availableSlots }] }`. Drives the date strip; days with no slots are disabled. |
 | `GET /api/slots?date=2027-03-14&timezone=America/New_York` | Every grid slot on that parent-local date during working hours → `{ date, timezone, slots: [{ startUtc, endUtc, available }], nextAvailable: { date, startUtc } \| null }`. Full slots are **included** with `available:false`, so the UI can explain them rather than silently hiding them. |
+| `GET /api/alternatives?startUtc=…` | The nearest open slots to a time (used when a parent taps a full slot; same logic as the 409 response). |
 | `POST /api/bookings` | Body `{ startUtc, timezone, parentName, parentEmail, childName }` → **201** `{ booking }` (see below). |
 | `GET /api/bookings/:id` | Re-open a confirmation (shareable URL). |
 | `GET /api/mentors` | Public mentor list (name, expertise, bio, timezone). |
-| `GET /api/mentors/:id/schedule?from=&to=` | The mentor's bookings, rendered in the mentor's zone (the "mentor's view"). |
+| `GET /api/mentors/:id/schedule?from=&to=` | The mentor's bookings, rendered in the mentor's zone (the "mentor's view"). No parent contact details or class links (see §10a). |
 
 **Booking response.** The server formats both copies, so what the mentor "receives" is decided authoritatively on the server, as an email would be:
 ```json
@@ -333,7 +334,25 @@ The `.ics` download is optional and is done last, only if everything else works.
 
 ---
 
-## 11. Environment variables (planned)
+## 10a. Security and privacy: what's protected, and known limitations
+
+**What's in place**
+- **Booking ids can't be guessed.** They are UUID v4 values from Node's cryptographically secure generator (`crypto.randomUUID()`, 122 random bits), and the API rejects anything that isn't a valid UUID. The confirmation URL `/bookings/:id` therefore works as a private link: only someone who was given the id can open it. Class-link tokens are 72 random bits (`randomBytes(9)`).
+- **The parent never sees the mentor's email.** Booking responses only include public mentor fields (name, expertise, bio, years of experience, time zone). The mentor's confirmation is shown for the demo, but its recipient address is masked (`a•••@mentors.codeyoung.example`). The full address is kept only in the notifications outbox, which would be used for delivery.
+- **The mentor schedule leaks no parent contact details.** `GET /api/mentors/:id/schedule` returns times, the child's first name and the parent's time zone. It does **not** return the parent's name, email or the class link; the mentor receives those in their own confirmation message.
+- **Nothing sensitive is committed.** `node_modules/`, `.env` and the SQLite files (`data/`, `*.db`, `*.db-wal`, `*.db-shm`) are git-ignored, and this has been checked.
+- All input is validated with zod, and request bodies are capped at 10 kB.
+
+**Known limitations (out of scope for this assignment)**
+- **There is no login for parents or mentors.** Anyone with the app's URL can open any mentor's schedule, and anyone with a booking id can see that booking. In production:
+  - Mentors would sign in, and the schedule endpoint (with full student and parent details plus class links) would be restricted to the signed-in mentor.
+  - Parents would verify their email, e.g. with a magic link, before managing bookings.
+  - Admin tooling would be separate.
+- There is no rate limiting or CAPTCHA on `POST /api/bookings`, so one client could fill every slot. A real deployment would add per-IP/email rate limits and limit each child to one trial.
+- Confirmation links never expire and can't be revoked.
+- No HTTPS or security headers are configured. These belong in a reverse proxy in front of the app.
+
+
 
 | Var | Default | Meaning |
 |---|---|---|

@@ -105,6 +105,8 @@ export class BookingService {
 
       const now = toUtcIso(this.clock.now().toMillis());
       const booking: Booking = {
+        // UUID v4 from a CSPRNG (122 random bits): the id is the parent's access key to their
+        // confirmation (GET /api/bookings/:id), so it must not be guessable or sequential.
         id: randomUUID(),
         mentorId,
         startUtc,

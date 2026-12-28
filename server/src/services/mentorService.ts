@@ -17,9 +17,7 @@ export interface ScheduleDayDto {
     startUtc: string;
     endUtc: string;
     childName: string;
-    parentName: string;
-    parentEmail: string;
-    classLink: string;
+    parentTimezone: string;
     mentorView: LocalTimeView;
     parentView: LocalTimeView;
   }>;
@@ -37,7 +35,11 @@ export class MentorService {
     return this.mentors.list().map(toMentorDto);
   }
 
-  /** A mentor's classes grouped by the mentor-local day they start on (the day the 2-class limit applies to). */
+  /**
+   * A mentor's classes grouped by the mentor-local day they start on (the day the 2-class limit applies to).
+   * There is no login yet, so this endpoint is effectively public: it deliberately omits the parent's
+   * name, email and the class link. The mentor gets those in their confirmation message.
+   */
   schedule(mentorId: number, from?: string, to?: string): { mentor: MentorDto; timezone: string; days: ScheduleDayDto[] } {
     const mentor = this.mentors.findById(mentorId);
     if (!mentor) throw notFound('Mentor');
@@ -59,9 +61,7 @@ export class MentorService {
           startUtc: b.startUtc,
           endUtc: b.endUtc,
           childName: b.childName,
-          parentName: b.parentName,
-          parentEmail: b.parentEmail,
-          classLink: b.classLink,
+          parentTimezone: b.parentTimezone,
           ...viewsFor(b, mentor),
         }));
       days.push({ date, classCount: classes.length, maxClasses: MAX_CLASSES_PER_MENTOR_PER_DAY, classes });
